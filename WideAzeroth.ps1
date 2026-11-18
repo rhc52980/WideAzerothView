@@ -131,10 +131,18 @@ switch ($Mode) {
             $r = New-Object WA+RECT
             [void][WA]::GetWindowRect($h, [ref]$r)
             New-Item -ItemType Directory -Force $stateDir | Out-Null
-            [pscustomobject]@{
-                Style = [WA]::GetWindowLong($h, $GWL_STYLE)
-                Left = $r.Left; Top = $r.Top; Width = $r.Right - $r.Left; Height = $r.Bottom - $r.Top
-            } | ConvertTo-Json | Set-Content $stateFile -Encoding utf8
+            $style0 = [WA]::GetWindowLong($h, $GWL_STYLE)
+            $sl = $r.Left; $st = $r.Top; $sw = $r.Right - $r.Left; $sh = $r.Bottom - $r.Top
+            # If the window is already stretched (borderless, or bigger than the main monitor),
+            # that is not a good "original". Save a normal window on the main monitor instead.
+            $pb = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            if (($style0 -band $WS_CAPTION) -eq 0 -or $sw -gt $pb.Width -or $sh -gt $pb.Height) {
+                $sw = [int]($pb.Width * 0.8); $sh = [int]($pb.Height * 0.8)
+                $sl = $pb.Left + [int](($pb.Width - $sw) / 2); $st = $pb.Top + [int](($pb.Height - $sh) / 2)
+                $style0 = $style0 -bor $WS_CAPTION -bor $WS_THICKFRAME
+            }
+            [pscustomobject]@{ Style = $style0; Left = $sl; Top = $st; Width = $sw; Height = $sh } |
+                ConvertTo-Json | Set-Content $stateFile -Encoding utf8
         }
 
         if ([WA]::IsIconic($h) -or [WA]::IsZoomed($h)) { [void][WA]::ShowWindow($h, $SW_RESTORE) }
@@ -162,6 +170,13 @@ switch ($Mode) {
         $p = Get-WowWindow
         $h = $p.MainWindowHandle
         $s = Get-Content $stateFile -Raw | ConvertFrom-Json
+        # Older versions could save a stretched size; clamp to the main monitor and keep the frame.
+        $pb = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        if ($s.Width -gt $pb.Width -or $s.Height -gt $pb.Height) {
+            $s.Width = [int]($pb.Width * 0.8); $s.Height = [int]($pb.Height * 0.8)
+            $s.Left = $pb.Left + [int](($pb.Width - $s.Width) / 2); $s.Top = $pb.Top + [int](($pb.Height - $s.Height) / 2)
+        }
+        if (([int]$s.Style -band $WS_CAPTION) -eq 0) { $s.Style = [int]$s.Style -bor $WS_CAPTION -bor $WS_THICKFRAME }
         [void][WA]::SetWindowLong($h, $GWL_STYLE, [int]$s.Style)
         [void][WA]::SetWindowPos($h, [IntPtr]::Zero, [int]$s.Left, [int]$s.Top, [int]$s.Width, [int]$s.Height,
                                  ($SWP_NOZORDER -bor $SWP_FRAMECHANGED))
