@@ -43,6 +43,7 @@ local nextSlot = 0
 local function RouteIfNew(f, name)
   WAVDB.pos = WAVDB.pos or {}
   if WAVDB.pos[name] then return end
+  if not WAV.Managing() then return end   -- normal window: nothing to route to
   local route = WAVDB.route and WAVDB.route[name]
   if route == nil then
     if WAVDB.autoroute == false or ROUTE_EXCLUDE[name] then return end
@@ -242,6 +243,7 @@ end
 -- Runs after the core has applied the layout (login, zoning, resolution change).
 WAV.OnLayoutChanged = function()
   WAVDB.pos = WAVDB.pos or {}
+  local fresh = next(WAVDB.pos) == nil   -- nothing saved yet: a brand-new install
   if not WAVDB.fixedV1 then
     -- v0.6 routed these at login before the UI scale settled and saved wrong spots.
     WAVDB.pos.MinimapCluster, WAVDB.pos.ObjectiveTrackerFrame = nil, nil
@@ -251,6 +253,19 @@ WAV.OnLayoutChanged = function()
   for name in pairs(hooked) do
     local f = _G[name]
     if f and f:IsShown() then RouteIfNew(f, name); Apply(f, name) end
+  end
+
+  -- First run on a new install: arrange the minimap and trackers once and say what to do next.
+  -- Existing users (anything already saved) are left exactly as they are.
+  if not WAVDB.firstRunDone then
+    WAVDB.firstRunDone = true
+    if fresh and not InCombatLockdown() then
+      C_Timer.After(1.5, function()
+        if InCombatLockdown() then return end
+        if WAV.LayoutHUD then WAV.LayoutHUD() end
+        WAV.Print("welcome! Shift-drag any window to move it (positions are saved). Type /wavp for all commands, /wav info for the current layout.")
+      end)
+    end
   end
 end
 
@@ -345,6 +360,7 @@ local function LayoutHUD()
   if tr then PlaceAt("ObjectiveTrackerFrame", 40, 40) end
   WAV.Print("HUD windows arranged on the offhand area.")
 end
+WAV.LayoutHUD = LayoutHUD
 
 SLASH_WAVPANELS1 = "/wavp"
 SlashCmdList.WAVPANELS = function(msg)

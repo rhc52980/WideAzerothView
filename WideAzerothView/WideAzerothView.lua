@@ -36,13 +36,27 @@ function WAV.GameRect()
   if L and not WAVDB.ignoreLayout and L.W == W and L.H == H and L.gw and L.gh then
     return W, H, L.gx, L.gy, L.gw, L.gh, "Layout.lua (from the span script)"
   end
+  -- Manual mode only when the user asked for it (/wav side, /wav split); otherwise a window
+  -- that is clearly spanned across two monitors is auto-detected, and anything else is left alone.
+  local manual = WAVDB.manual or WAVDB.ignoreLayout or WAVDB.side ~= nil
+  local wide = (W / H) >= 2.9   -- two 16:9 monitors side by side is ~3.55
+  if not manual and not wide then
+    return W, H, 0, 0, W, H, "none"   -- normal window: do nothing
+  end
+  local src = manual and "manual" or "auto-detected (very wide window, game on the left half)"
   local f = math.min(0.95, math.max(0.2, WAVDB.fraction or 0.5))
   local side = WAVDB.side or "left"
-  if side == "right" then return W, H, W * (1 - f), 0, W * f, H, "manual"
-  elseif side == "top" then return W, H, 0, 0, W, H * f, "manual"
-  elseif side == "bottom" then return W, H, 0, H * (1 - f), W, H * f, "manual"
+  if side == "right" then return W, H, W * (1 - f), 0, W * f, H, src
+  elseif side == "top" then return W, H, 0, 0, W, H * f, src
+  elseif side == "bottom" then return W, H, 0, H * (1 - f), W, H * f, src
   end
-  return W, H, 0, 0, W * f, H, "manual"
+  return W, H, 0, 0, W * f, H, src
+end
+
+-- True when the addon is actually rearranging the screen (layout file, manual, or wide window).
+function WAV.Managing()
+  local src = select(7, WAV.GameRect())
+  return src ~= "none"
 end
 
 -- Largest free region outside the game rectangle (where panels go).
@@ -67,6 +81,14 @@ end
 local function Apply()
   if InCombatLockdown() or not Enabled() then return end
   Capture()
+  if not WAV.Managing() then
+    -- Normal window: leave the screen alone, but tell a new user once how to get going.
+    if not WAV.hinted then
+      WAV.hinted = true
+      WAV.Print("the game window isn't stretched across several monitors, so nothing is moved. See the README (Span.cmd on Windows, span-wow.sh on Linux), or /wav side left|right|top|bottom to force it.")
+    end
+    return
+  end
   local _, ph = GetPhysicalScreenSize()
   if PH_AT_CAPTURE and ph ~= PH_AT_CAPTURE then
     if not WAV.warnedResize then
@@ -107,13 +129,14 @@ SlashCmdList.WIDEAZEROTHVIEW = function(msg)
   cmd = cmd:lower(); arg = arg:lower()
   if cmd == "split" and tonumber(arg) then
     WAVDB.fraction = math.min(0.95, math.max(0.2, tonumber(arg) / 100))
+    WAVDB.manual = true
     WAVDB.ignoreLayout = true   -- manual numbers win over the span script's layout
     Apply(); WAV.Print("game area is now " .. arg .. "% of the window (manual mode).")
   elseif cmd == "side" and (arg == "left" or arg == "right" or arg == "top" or arg == "bottom") then
-    WAVDB.side = arg; WAVDB.ignoreLayout = true
+    WAVDB.side = arg; WAVDB.manual = true; WAVDB.ignoreLayout = true
     Apply(); WAV.Print("game area is on the " .. arg .. " side (manual mode).")
   elseif cmd == "auto" then
-    WAVDB.ignoreLayout = false
+    WAVDB.manual = false; WAVDB.side = nil; WAVDB.ignoreLayout = false
     Apply(); WAV.Print("using the layout from the span script when available.")
   elseif cmd == "info" or cmd == "debug" then
     local W, H, gx, gy, gw, gh, src = WAV.GameRect()

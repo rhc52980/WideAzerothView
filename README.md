@@ -34,6 +34,35 @@ To choose which monitor the game uses, or to use only some monitors, run in Powe
 
 `Restore.cmd` (or `.\WideAzeroth.ps1 restore`) puts the window back the way it was.
 
+## Linux / Wine
+
+The addon is plain Lua, so it works the same under Wine/Proton/Lutris. Copy the
+`WideAzerothView` folder into the game's `Interface/AddOns` folder inside your Wine prefix
+(for example `.../drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns/`).
+`Install.cmd`, `Span.cmd` and the PowerShell script are Windows-only; use the shell script instead.
+
+1. Set WoW to plain **Windowed** mode (not "Windowed (Fullscreen)").
+2. Install `wmctrl` and `xrandr` (and ideally `xprop`) with your package manager.
+3. Start the game, then in a terminal from the `linux` folder:
+
+```bash
+./span-wow.sh --list                # monitors and their numbers
+./span-wow.sh                       # span all monitors, game on the primary monitor
+./span-wow.sh --game 2              # game on monitor 2
+./span-wow.sh --watch               # leave running: spans the game automatically whenever it starts
+./span-wow.sh --restore             # undo
+```
+
+   It finds the game window by title ("World of Warcraft"; change it with `--title`), removes the
+   borders, covers your monitors, and writes `Layout.lua` into the addon. If it can't find your
+   AddOns folder, pass `--addons "<path to Interface/AddOns>"`.
+4. In WoW, type `/reload` (needed once so the exact layout is loaded).
+
+Even without the script, the addon recognizes a very wide window (two monitors side by side)
+and puts the game on the left half. It does nothing to a normal-sized window. On Wayland-only
+sessions the script may not work; use your compositor's window rules instead and `/wav side` and
+`/wav split` in-game. This path is untested on real Linux setups, so please report what happens.
+
 ## Using it
 
 - **Shift-drag** a menu from its top edge to move it. The position is remembered.
