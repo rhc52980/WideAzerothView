@@ -1,7 +1,7 @@
 ﻿## Interface: 16001
 ## Title: WideAzeroth View
 ## Notes: Keeps the game on one monitor of a spanned window and routes menus to the others. Any monitor sizes, any side.
-## Version: 0.6
+## Version: 0.7
 ## SavedVariables: WAVDB
 
 Layout.lua
