@@ -16,6 +16,24 @@ local NO_GRIP = { SSQFrame = true, ForeverDungeonJournalFrame = true, Questie_Ba
 local repairing = false   -- true while WE re-anchor, so our SetPoint hook ignores our own calls
 local dragging = {}       -- name -> true while the user is moving that panel
 
+-- The whole spanned window in UIParent units, measured from UIParent's top-left:
+-- minx, maxx, miny (bottom), maxy (top). nil when the layout isn't active.
+local function Bounds()
+  if not (WAV.Managing and WAV.Managing()) then return end
+  local W, H, gx, gy = WAV.GameRect()
+  local k = WAV.UPP() / UIParent:GetEffectiveScale()
+  return -gx * k, (W - gx) * k, -(H - gy) * k, gy * k
+end
+
+-- Keep a window's top-left (x, y) so the whole window stays inside the spanned window.
+local function Clamp(x, y, w, h)
+  local minx, maxx, miny, maxy = Bounds()
+  if not minx then return x, y end
+  if w >= maxx - minx then x = minx else x = math.max(minx, math.min(maxx - w, x)) end
+  if h >= maxy - miny then y = maxy else y = math.max(miny + h, math.min(maxy, y)) end
+  return x, y
+end
+
 local function Apply(f, name)
   local s = WAVDB.scale and WAVDB.scale[name]
   if s then
@@ -26,6 +44,7 @@ local function Apply(f, name)
   if not p then return end
   if InCombatLockdown() and f:IsProtected() then return end
   local ratio = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  p.x, p.y = Clamp(p.x, p.y, (f:GetWidth() or 0) * ratio, (f:GetHeight() or 0) * ratio)
   repairing = true
   f:ClearAllPoints()
   f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", p.x / ratio, p.y / ratio)
@@ -203,8 +222,19 @@ local function Register(name)
     dragging[name] = nil
     Save(self, name)
   end)
+  -- Treat ANY move as a drag, whoever starts it (Blizzard's own title-bar drag, another addon,
+  -- or ours). Otherwise the anti-snap-back below fights the mouse and the window lags or
+  -- rubber-bands. The position is saved the moment the move ends.
+  hooksecurefunc(f, "StartMoving", function() dragging[name] = true end)
+  hooksecurefunc(f, "StopMovingOrSizing", function(self)
+    if dragging[name] then
+      dragging[name] = nil
+      if self:GetLeft() then Save(self, name); Apply(self, name) end   -- Apply keeps it inside the monitors
+    end
+  end)
   -- Blizzard's panel manager re-anchors frames when they open; route new ones, put ours back.
   f:HookScript("OnShow", function(self)
+    for _, st in ipairs(strips) do if st:GetParent() == self then st:EnableMouse(IsShiftKeyDown()) end end
     RouteIfNew(self, name)
     Apply(self, name)
     C_Timer.After(0, function() Apply(self, name) end)
@@ -464,6 +494,49 @@ SlashCmdList.WAVPANELS = function(msg)
     else
       WAV.Print("/wavp route list | on | off | <Frame> main|offhand|auto")
     end
+  elseif cmd == "bring" then
+    -- Find windows that are off every monitor (shown ones by where they are, saved ones by
+    -- their saved spot) and put them back on the other monitor.
+    WAVDB.pos = WAVDB.pos or {}
+    local ox, oy, _, rw, rh = WAV.OffhandOrigin()
+    local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
+    local minx, maxx = math.min(0, ox), math.max(uw, ox + rw)
+    local miny, maxy = math.min(-uh, oy - rh), math.max(0, oy)
+    local n = 0
+    local function lost(cx, cy) return cx < minx or cx > maxx or cy < miny or cy > maxy end
+    for name in pairs(hooked) do
+      local f = _G[name]
+      local bad = false
+      if f and f:IsShown() and f:GetLeft() then
+        local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        bad = lost((f:GetLeft() + f:GetWidth() / 2) * r - UIParent:GetLeft(),
+                   (f:GetTop() - f:GetHeight() / 2) * r - UIParent:GetTop())
+      elseif WAVDB.pos[name] then
+        bad = lost(WAVDB.pos[name].x + 40, WAVDB.pos[name].y - 40)
+      end
+      if bad then
+        WAVDB.pos[name] = { x = ox + 40 + n * 30, y = oy - 60 - n * 40 }
+        if f and f:IsShown() then Apply(f, name) end
+        n = n + 1
+        WAV.Print("moved " .. name .. " back on screen.")
+      end
+    end
+    WAVDB.settingsPos = nil
+    local sf = _G.WAVSettingsFrame
+    if sf and sf:IsShown() then sf:ClearAllPoints(); sf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", ox + 60, oy - 60) end
+    if n == 0 then WAV.Print("no lost windows found. If one is still missing, /wavp recover clears all positions.") end
+  elseif cmd == "where" then
+    -- Diagnostic: every open Blizzard panel, whether we manage it, and where it is.
+    local n = 0
+    for name in pairs(UIPanelWindows or {}) do
+      local f = _G[name]
+      if f and f.IsShown and f:IsShown() and f:GetLeft() then
+        n = n + 1
+        WAV.Print(("%s%s  left=%d top=%d  %dx%d  scale %.2f"):format(name, hooked[name] and "" or " (NOT managed)",
+          f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight(), f:GetEffectiveScale()))
+      end
+    end
+    if n == 0 then WAV.Print("no open panels found. Open the missing window first, then run this.") end
   elseif cmd == "pin" then
     if a ~= "" and b == "off" then
       Unpin(a); WAV.Print(a .. " unpinned (Blizzard may close/move it again after /reload).")
@@ -488,6 +561,7 @@ SlashCmdList.WAVPANELS = function(msg)
     WAV.Print("/wavp pos <Frame> <x> <y> - place a window by number, e.g. MinimapCluster 100 50")
     WAV.Print("/wavp send    - default all panels to the offhand monitor")
     WAV.Print("/wavp line    - show/hide the monitor boundary line")
+    WAV.Print("/wavp bring   - bring windows that are off-screen back")
     WAV.Print("/wavp recover - bring panels back to the main screen")
     WAV.Print("/wavp pin <Frame> on|off - keep a window open and in place (the map is pinned by default)")
     WAV.Print("/wavp add <FrameName> - register another frame (/fstack shows names)")

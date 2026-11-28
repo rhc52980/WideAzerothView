@@ -147,7 +147,10 @@ SlashCmdList.WIDEAZEROTHVIEW = function(msg)
     WAVDB.enabled = false; WAV.Print("disabled. Type /reload to restore the full window.")
   elseif cmd == "on" then
     WAVDB.enabled = true; Apply(); WAV.Print("enabled.")
+  elseif (cmd == "" or cmd == "settings" or cmd == "options") and WAV.ToggleSettings then
+    WAV.ToggleSettings()
   else
+    WAV.Print("/wav                         - open the settings window")
     WAV.Print("/wav info                    - show the current layout")
     WAV.Print("/wav side left|right|top|bottom - which side of the window the game is on")
     WAV.Print("/wav split <percent>         - how much of the window the game fills (default 50)")

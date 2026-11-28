@@ -7,3 +7,4 @@
 Layout.lua
 WideAzerothView.lua
 Panels.lua
+Settings.lua
