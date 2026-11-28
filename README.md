@@ -7,7 +7,7 @@ Works with any monitor sizes, and the game can be on the left, right, top or bot
 It's a small Windows PowerShell script plus an addon. No downloads, no background app, no
 game-memory access. Everything is plain text you can read.
 
-> **Status: early test version (0.7).** It has been run on one setup (two 2560x1440 monitors,
+> **Status: early test version (0.8).** It has been run on one setup (two 2560x1440 monitors,
 > game on the left). Other arrangements are written but untested, so please report what
 > happens on yours.
 
@@ -71,6 +71,7 @@ sessions the script may not work; use your compositor's window rules instead and
 
 | Command | What it does |
 |---|---|
+| `/wav` | Open the settings window (monitor side, size, map pin, chat, reset) |
 | `/wav info` | Show the layout and where it came from |
 | `/wav side left\|right\|top\|bottom` | Manual mode: which side the game is on |
 | `/wav split <percent>` | Manual mode: how much of the window the game fills |
@@ -81,6 +82,9 @@ sessions the script may not work; use your compositor's window rules instead and
 | `/wavp pos <Frame> <x> <y>` | Place a window by number |
 | `/wavp scale <Frame> <0.4-1.6>` | Resize a window |
 | `/wavp line` | Show a guide line at the edge of the game area |
+| `/wavp bring` | Bring windows that are off-screen back |
+| `/wavp where` | List open panels and whether WideAzeroth manages them |
+| `/wavp pin <Frame> on|off` | Keep a window open and in place (the map is pinned by default) |
 | `/wavp recover` | Clear every saved position and size |
 | `/wav off` then `/reload` | Turn the layout off |
 
