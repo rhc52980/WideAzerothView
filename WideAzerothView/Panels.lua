@@ -18,7 +18,10 @@ local dragging = {}       -- name -> true while the user is moving that panel
 
 local function Apply(f, name)
   local s = WAVDB.scale and WAVDB.scale[name]
-  if s then f:SetScale(math.min(MAX_SCALE, math.max(MIN_SCALE, s))) end
+  if s then
+    s = math.min(MAX_SCALE, math.max(MIN_SCALE, s))
+    if math.abs(f:GetScale() - s) > 0.001 then f:SetScale(s) end
+  end
   local p = WAVDB.pos and WAVDB.pos[name]
   if not p then return end
   if InCombatLockdown() and f:IsProtected() then return end
@@ -145,10 +148,44 @@ mod:SetScript("OnEvent", function()
   for _, s in ipairs(strips) do s:EnableMouse(down) end
 end)
 
+-- Pinned windows: Blizzard's panel manager closes and re-anchors "UI panels" whenever another
+-- one opens (e.g. the quest turn-in window closes the map). Taking a pinned window out of that
+-- table makes it a plain frame: it stays open, stays where we put it, and only the user closes
+-- it. Turn off per window with /wavp pin <Frame> off.
+local PIN = { WorldMapFrame = true }
+local pinnedInfo = {}
+local function PinAll()
+  if not (WAV.Managing and WAV.Managing()) or not UIPanelWindows then return end
+  for name in pairs(PIN) do
+    if UIPanelWindows[name] and not pinnedInfo[name] and not (WAVDB.unpin and WAVDB.unpin[name]) then
+      pinnedInfo[name] = UIPanelWindows[name]
+      UIPanelWindows[name] = nil
+    end
+  end
+end
+local function Unpin(name)
+  WAVDB.unpin = WAVDB.unpin or {}
+  WAVDB.unpin[name] = true
+  if pinnedInfo[name] and UIPanelWindows then UIPanelWindows[name] = pinnedInfo[name]; pinnedInfo[name] = nil end
+end
+WAV.PinAll = PinAll
+
+local scaling = false
 local function Register(name)
   local f = _G[name]
   if not f or hooked[name] or not f.HookScript then return end
   hooked[name] = true
+  PinAll()
+  -- Some windows (the map) reset their own scale when their mode changes; hold our saved size.
+  hooksecurefunc(f, "SetScale", function(self, s)
+    if scaling or dragging[name] then return end
+    local want = WAVDB.scale and WAVDB.scale[name]
+    if want and math.abs((s or 0) - want) > 0.001 then
+      scaling = true
+      self:SetScale(math.min(MAX_SCALE, math.max(MIN_SCALE, want)))
+      scaling = false
+    end
+  end)
   AddDragStrip(f, name)
   if not NO_GRIP[name] then AddGrip(f, name) end
   f:SetMovable(true)
@@ -249,6 +286,7 @@ WAV.OnLayoutChanged = function()
     WAVDB.pos.MinimapCluster, WAVDB.pos.ObjectiveTrackerFrame = nil, nil
     WAVDB.fixedV1 = true
   end
+  PinAll()
   if InCombatLockdown() then return end
   for name in pairs(hooked) do
     local f = _G[name]
@@ -426,6 +464,16 @@ SlashCmdList.WAVPANELS = function(msg)
     else
       WAV.Print("/wavp route list | on | off | <Frame> main|offhand|auto")
     end
+  elseif cmd == "pin" then
+    if a ~= "" and b == "off" then
+      Unpin(a); WAV.Print(a .. " unpinned (Blizzard may close/move it again after /reload).")
+    elseif a ~= "" and b == "on" then
+      PIN[a] = true
+      if WAVDB.unpin then WAVDB.unpin[a] = nil end
+      PinAll(); WAV.Print(a .. " pinned: it stays open and in place until you close it.")
+    else
+      WAV.Print("/wavp pin <Frame> on|off - keep a window open and in place (default: WorldMapFrame)")
+    end
   elseif cmd == "add" and a ~= "" then
     WAVDB.extra = WAVDB.extra or {}
     table.insert(WAVDB.extra, a); Register(a)
@@ -441,6 +489,7 @@ SlashCmdList.WAVPANELS = function(msg)
     WAV.Print("/wavp send    - default all panels to the offhand monitor")
     WAV.Print("/wavp line    - show/hide the monitor boundary line")
     WAV.Print("/wavp recover - bring panels back to the main screen")
+    WAV.Print("/wavp pin <Frame> on|off - keep a window open and in place (the map is pinned by default)")
     WAV.Print("/wavp add <FrameName> - register another frame (/fstack shows names)")
   end
 end
