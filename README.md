@@ -7,7 +7,7 @@ Works with any monitor sizes, and the game can be on the left, right, top or bot
 It's a small Windows PowerShell script plus an addon. No downloads, no background app, no
 game-memory access. Everything is plain text you can read.
 
-> **Status: early test version (0.8).** It has been run on one setup (two 2560x1440 monitors,
+> **Status: early test version (0.9).** It has been run on one setup (two 2560x1440 monitors,
 > game on the left). Other arrangements are written but untested, so please report what
 > happens on yours.
 
