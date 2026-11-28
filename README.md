@@ -84,7 +84,7 @@ sessions the script may not work; use your compositor's window rules instead and
 | `/wavp line` | Show a guide line at the edge of the game area |
 | `/wavp bring` | Bring windows that are off-screen back |
 | `/wavp where` | List open panels and whether WideAzeroth manages them |
-| `/wavp pin <Frame> on|off` | Keep a window open and in place (the map is pinned by default) |
+| `/wavp pin <Frame> on\|off` | Keep a window open and in place (the map is pinned by default) |
 | `/wavp recover` | Clear every saved position and size |
 | `/wav off` then `/reload` | Turn the layout off |
 
