@@ -34,7 +34,7 @@ local function Clamp(x, y, w, h)
   return x, y
 end
 
-local function Apply(f, name)
+local function Apply(f, name, persist)
   local s = WAVDB.scale and WAVDB.scale[name]
   if s then
     s = math.min(MAX_SCALE, math.max(MIN_SCALE, s))
@@ -44,10 +44,17 @@ local function Apply(f, name)
   if not p then return end
   if InCombatLockdown() and f:IsProtected() then return end
   local ratio = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
-  p.x, p.y = Clamp(p.x, p.y, (f:GetWidth() or 0) * ratio, (f:GetHeight() or 0) * ratio)
+  -- Keep it inside the monitors. Only once the layout is final (early in login the scale is
+  -- still settling), and only the position we apply is clamped: the saved one is rewritten
+  -- only when the user has just dropped the window (persist).
+  local x, y = p.x, p.y
+  if WAV.layoutReady then
+    x, y = Clamp(x, y, (f:GetWidth() or 0) * ratio, (f:GetHeight() or 0) * ratio)
+    if persist then p.x, p.y = x, y end
+  end
   repairing = true
   f:ClearAllPoints()
-  f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", p.x / ratio, p.y / ratio)
+  f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x / ratio, y / ratio)
   repairing = false
 end
 
@@ -229,7 +236,7 @@ local function Register(name)
   hooksecurefunc(f, "StopMovingOrSizing", function(self)
     if dragging[name] then
       dragging[name] = nil
-      if self:GetLeft() then Save(self, name); Apply(self, name) end   -- Apply keeps it inside the monitors
+      if self:GetLeft() then Save(self, name); Apply(self, name, true) end   -- keeps it inside the monitors
     end
   end)
   -- Blizzard's panel manager re-anchors frames when they open; route new ones, put ours back.
@@ -307,6 +314,22 @@ if UpdateUIPanelPositions then
   hooksecurefunc("UpdateUIPanelPositions", function() C_Timer.After(0, ReapplyAll) end)
 end
 
+-- Chat: Blizzard re-docks and restores its saved chat layout at login and whenever windows are
+-- created or changed. Put the main chat window back each time.
+local function ReapplyChat()
+  local f = _G.ChatFrame1
+  if f and hooked.ChatFrame1 and WAVDB.pos and WAVDB.pos.ChatFrame1 and not InCombatLockdown() then
+    Apply(f, "ChatFrame1")
+  end
+end
+for _, fn in ipairs({ "FCF_DockUpdate", "FCF_RestorePositionAndDimensions", "FCF_SavePositionAndDimensions" }) do
+  if _G[fn] then hooksecurefunc(fn, function() C_Timer.After(0, ReapplyChat) end) end
+end
+local chatEv = CreateFrame("Frame")
+chatEv:RegisterEvent("UPDATE_CHAT_WINDOWS")
+chatEv:RegisterEvent("UPDATE_FLOATING_CHAT_WINDOWS")
+chatEv:SetScript("OnEvent", function() C_Timer.After(0.1, ReapplyChat) end)
+
 -- Runs after the core has applied the layout (login, zoning, resolution change).
 WAV.OnLayoutChanged = function()
   WAVDB.pos = WAVDB.pos or {}
@@ -321,6 +344,18 @@ WAV.OnLayoutChanged = function()
   for name in pairs(hooked) do
     local f = _G[name]
     if f and f:IsShown() then RouteIfNew(f, name); Apply(f, name) end
+  end
+
+  -- Settle: at login Blizzard restores its own layouts (chat, edit-mode frames) in several waves
+  -- over the first few seconds. Put every saved window back after each wave, shown or not.
+  for _, delay in ipairs({ 0.5, 1.5, 3, 6 }) do
+    C_Timer.After(delay, function()
+      if InCombatLockdown() then return end
+      for name in pairs(hooked) do
+        local f = _G[name]
+        if f and WAVDB.pos and WAVDB.pos[name] then Apply(f, name) end
+      end
+    end)
   end
 
   -- First run on a new install: arrange the minimap and trackers once and say what to do next.
