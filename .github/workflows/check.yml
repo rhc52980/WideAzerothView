@@ -19,7 +19,7 @@ jobs:
           exit $bad
       - name: Build the release zip
         shell: powershell
-        run: .	oolsuild.ps1
+        run: ./tools/build.ps1
   lua:
     runs-on: ubuntu-latest
     steps:
