@@ -171,7 +171,7 @@ local mod = CreateFrame("Frame")
 mod:RegisterEvent("MODIFIER_STATE_CHANGED")
 mod:SetScript("OnEvent", function()
   local down = IsShiftKeyDown()
-  for _, s in ipairs(strips) do s:EnableMouse(down) end
+  for _, s in ipairs(strips) do s:EnableMouse(down and not WAVDB.locked) end
 end)
 
 -- Pinned windows: Blizzard's panel manager closes and re-anchors "UI panels" whenever another
@@ -310,6 +310,7 @@ local function ReapplyAll()
     if f and f:IsShown() and WAVDB.pos and WAVDB.pos[name] then Apply(f, name) end
   end
 end
+WAV.ReapplyAll = ReapplyAll
 if UpdateUIPanelPositions then
   hooksecurefunc("UpdateUIPanelPositions", function() C_Timer.After(0, ReapplyAll) end)
 end

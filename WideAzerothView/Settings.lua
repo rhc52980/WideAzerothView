@@ -70,7 +70,9 @@ local function Refresh()
   local W, H, gx, gy, gw, gh, src = WAV.GameRect()
   local _, _, side = WAV.OffhandOrigin()
   f.status:SetText(("Window: %dx%d px\nGame area: %dx%d at (%d,%d)\nSource: %s\nOther windows go to the %s side"):format(
-    W, H, gw, gh, gx, gy, src, side))
+    W, H, gw, gh, gx, gy, src, side)
+    .. ((WAV.WindowMismatch and WAV.WindowMismatch()) and "\n|cffff5555Window is not stretched across the monitors yet.|r" or ""))
+  if f.RefreshPresets then f.RefreshPresets() end
   local pct = (side == "left" or side == "right") and (gw / W * 100) or (gh / H * 100)
   f.slider:SetValue(math.floor(pct + 0.5))
   f.sliderText:SetText(("Game size: %d%% of the window"):format(math.floor(pct + 0.5)))
@@ -86,7 +88,7 @@ end
 
 local function Build()
   f = CreateFrame("Frame", "WAVSettingsFrame", UIParent)
-  f:SetSize(360, 500)
+  f:SetSize(360, 736)
   f:SetFrameStrata("DIALOG")
   f:SetMovable(true); f:SetClampedToScreen(false); f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
@@ -104,7 +106,7 @@ local function Build()
   close:SetPoint("TOPRIGHT", -8, -8)
 
   f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.status:SetPoint("TOPLEFT", 16, -40); f.status:SetWidth(328); f.status:SetHeight(58)
+  f.status:SetPoint("TOPLEFT", 16, -40); f.status:SetWidth(328); f.status:SetHeight(66)
   f.status:SetJustifyH("LEFT"); f.status:SetJustifyV("TOP")
 
   -- ---- Game monitor ----
@@ -160,19 +162,29 @@ local function Build()
     function() return not (WAVDB.unpin and WAVDB.unpin.WorldMapFrame) end,
     function(v) Cmd("WAVPANELS", "pin WorldMapFrame " .. (v and "on" or "off")) end):SetPoint("TOPLEFT", 16, -342)
 
+  Check(f, "Lock windows (turns off Shift-drag)",
+    function() return WAVDB.locked and true or false end,
+    function(v) Cmd("WAVPANELS", "lock " .. (v and "on" or "off")) end):SetPoint("TOPLEFT", 16, -366)
+  Check(f, "Separate window positions per character (needs /reload)",
+    function() return WAVDB.perChar and true or false end,
+    function(v) if WAV.SetPerChar then WAV.SetPerChar(v) end end):SetPoint("TOPLEFT", 16, -390)
+  Check(f, "Reload the UI by itself once the window is stretched",
+    function() return WAVDB.autoReload ~= false end,
+    function(v) Cmd("WIDEAZEROTHVIEW", "autoreload " .. (v and "on" or "off"), true) end):SetPoint("TOPLEFT", 16, -414)
+
   local function Row(y, t1, fn1, t2, fn2)
     Button(f, t1, 160, 24, fn1):SetPoint("TOPLEFT", 16, y)
     local b2 = Button(f, t2, 160, 24, fn2)
     b2:SetPoint("TOPLEFT", 184, y)
     return b2
   end
-  Row(-376, "Arrange minimap & trackers", function() Cmd("WAVPANELS", "hud") end,
+  Row(-444, "Arrange minimap & trackers", function() Cmd("WAVPANELS", "hud") end,
           "Send main panels over", function() Cmd("WAVPANELS", "send") end)
-  Row(-406, "Chat on the other monitor", function() Cmd("WAVPANELS", "chat") end,
+  Row(-474, "Chat on the other monitor", function() Cmd("WAVPANELS", "chat") end,
           "Chat on the game monitor", function() Cmd("WAVPANELS", "chat main") end)
   local resetT = 0
   local reset
-  reset = Row(-436, "Show/hide guide line", function() Cmd("WAVPANELS", "line") end,
+  reset = Row(-504, "Show/hide guide line", function() Cmd("WAVPANELS", "line") end,
                     "Reset all positions", function()
     if resetT > 0 then
       resetT = 0; reset.text:SetText("Reset all positions"); Cmd("WAVPANELS", "recover")
@@ -181,8 +193,41 @@ local function Build()
       C_Timer.After(4, function() resetT = 0; reset.text:SetText("Reset all positions") end)
     end
   end)
+  -- ---- Saved layouts ----
+  Header(f, "Saved layouts", -540)
+  local eb = CreateFrame("EditBox", nil, f)
+  eb:SetSize(216, 22); eb:SetPoint("TOPLEFT", 16, -562)
+  eb:SetAutoFocus(false); eb:SetFontObject("GameFontHighlightSmall"); eb:SetTextInsets(6, 6, 0, 0)
+  eb:SetMaxLetters(24)
+  local ebg = eb:CreateTexture(nil, "BACKGROUND"); ebg:SetAllPoints(); ebg:SetColorTexture(0.12, 0.14, 0.2, 1)
+  eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  local function SaveIt()
+    if WAV.SavePreset and WAV.SavePreset(eb:GetText()) then eb:SetText(""); eb:ClearFocus(); Refresh() end
+  end
+  eb:SetScript("OnEnterPressed", SaveIt)
+  Button(f, "Save current", 104, 22, SaveIt):SetPoint("TOPLEFT", 240, -562)
+  local pbtn = {}
+  for i = 1, 6 do
+    local b = Button(f, "", 160, 22, function(self)
+      local n = self.presetName
+      if not n then return end
+      if IsShiftKeyDown() then WAV.DeletePreset(n) else WAV.LoadPreset(n) end
+      Refresh()
+    end)
+    b:SetPoint("TOPLEFT", 16 + ((i - 1) % 2) * 168, -590 - math.floor((i - 1) / 2) * 26)
+    pbtn[i] = b
+  end
+  f.RefreshPresets = function()
+    local names = WAV.PresetNames and WAV.PresetNames() or {}
+    for i, b in ipairs(pbtn) do
+      b.presetName = names[i]
+      b.text:SetText(names[i] or "-")
+      b:SetShown(i <= math.max(2, #names))
+    end
+  end
+  Note(f, "Click a layout to load it. Shift-click to delete. Arrange your windows first, then save.", -668, 28)
   local rl = Button(f, "Reload UI", 328, 24, function() ReloadUI() end)
-  rl:SetPoint("TOPLEFT", 16, -468)
+  rl:SetPoint("TOPLEFT", 16, -702)
 
   table.insert(UISpecialFrames, "WAVSettingsFrame")
   f:SetScript("OnShow", Refresh)
