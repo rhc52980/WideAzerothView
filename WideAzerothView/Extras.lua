@@ -109,9 +109,22 @@ local function BuildBanner()
 end
 
 local seenBad, goodTicks = false, 0
+local W0, H0 = GetPhysicalScreenSize()
+local lastW, lastH, stable = W0, H0, 0
 C_Timer.NewTicker(1, function()
+  local W, H = GetPhysicalScreenSize()
+  if W ~= lastW or H ~= lastH then lastW, lastH, stable = W, H, 0 else stable = stable + 1 end
   if WAV.WindowMismatch() then
     seenBad, goodTicks = true, 0
+    -- The window changed size during this session (monitor unplugged, resolution change) and
+    -- has settled, but the layout in memory is the old one. The watcher rewrites Layout.lua, so
+    -- reload once to read it. After the reload the "changed" test is false again: no loops.
+    if (W ~= W0 or H ~= H0) and stable >= 6 and not InCombatLockdown() and WAVDB.autoReload ~= false then
+      seenBad = false
+      WAV.Print("the window size changed - reloading the UI to read the new monitor layout.")
+      C_Timer.After(0.5, ReloadUI)
+      return
+    end
     if not WAV.bannerHidden and WAVDB.noBanner ~= true then
       if not banner then BuildBanner() end
       banner:Show()
@@ -171,6 +184,82 @@ function WAV.DeletePreset(name)
   if Store()[name] then Store()[name] = nil; WAV.Print(("deleted layout \"%s\"."):format(name)) end
 end
 
+-- ---------------------------------------------------------------------------------------
+-- Diagnostics: one block of text you can copy and paste when something looks wrong.
+-- ---------------------------------------------------------------------------------------
+local function CountKeys(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
+
+function WAV.DiagnoseText()
+  local out = {}
+  local function add(...) out[#out + 1] = (select("#", ...) > 1) and string.format(...) or tostring((...)) end
+  local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ver, build = getMeta and getMeta("WideAzerothView", "Version") or "?", select(2, GetBuildInfo())
+  add("WideAzerothView %s | game build %s", tostring(ver), tostring(build))
+  local W, H = GetPhysicalScreenSize()
+  add("window %dx%d px | UI scale %.3f | effective %.3f", W, H, UIParent:GetScale(), UIParent:GetEffectiveScale())
+  local L = WAVLayout
+  if L then add("Layout.lua: window %dx%d, game %dx%d at (%d,%d)", L.W or 0, L.H or 0, L.gw or 0, L.gh or 0, L.gx or 0, L.gy or 0)
+  else add("Layout.lua: none") end
+  local _, _, gx, gy, gw, gh, src = WAV.GameRect()
+  add("game area %.0fx%.0f at (%.0f,%.0f) | source: %s", gw, gh, gx, gy, src)
+  add("window matches layout: %s", WAV.WindowMismatch() and "NO (not stretched or layout out of date)" or "yes")
+  if WAV.Managing() then
+    local _, _, side = WAV.OffhandOrigin()
+    add("managing: yes, other windows go to the %s side", side)
+  else add("managing: no") end
+  add("profile: %s | per character: %s", tostring(activeKey), WAVDB.perChar and "yes" or "no")
+  add("saved positions: %d | sizes: %d | layouts: %d", CountKeys(WAVDB.pos), CountKeys(WAVDB.scale), CountKeys(Store()))
+  add("enabled: %s | locked: %s | auto reload: %s | manual: %s", tostring(WAVDB.enabled ~= false),
+      tostring(WAVDB.locked and true or false), tostring(WAVDB.autoReload ~= false), tostring(WAVDB.manual and true or false))
+  add("map pinned: %s | route new windows: %s", tostring(not (WAVDB.unpin and WAVDB.unpin.WorldMapFrame)), tostring(WAVDB.autoroute ~= false))
+  add("in combat: %s", tostring(InCombatLockdown() and true or false))
+  return table.concat(out, "\n")
+end
+
+local dframe
+function WAV.ShowDiagnose()
+  local text = WAV.DiagnoseText()
+  for line in text:gmatch("[^\n]+") do print("|cff66ccffWAV:|r " .. line) end
+  if not dframe then
+    dframe = CreateFrame("Frame", "WAVDiagFrame", UIParent)
+    dframe:SetSize(540, 300)
+    dframe:SetFrameStrata("DIALOG")
+    dframe:SetPoint("CENTER", UIParent, "CENTER")
+    dframe:SetMovable(true); dframe:EnableMouse(true); dframe:RegisterForDrag("LeftButton")
+    dframe:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    dframe:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    local e = dframe:CreateTexture(nil, "BACKGROUND", nil, -2); e:SetAllPoints(); e:SetColorTexture(0.45, 0.5, 0.65, 1)
+    local b = dframe:CreateTexture(nil, "BACKGROUND", nil, -1)
+    b:SetPoint("TOPLEFT", 1, -1); b:SetPoint("BOTTOMRIGHT", -1, 1); b:SetColorTexture(0.05, 0.06, 0.09, 0.97)
+    local t = dframe:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    t:SetPoint("TOPLEFT", 12, -10); t:SetText("Diagnostics - press Ctrl+C, then paste it where you ask for help")
+    local eb = CreateFrame("EditBox", nil, dframe)
+    eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetFontObject("GameFontHighlightSmall")
+    eb:SetPoint("TOPLEFT", 12, -34); eb:SetSize(516, 220)
+    eb:SetScript("OnEscapePressed", function() dframe:Hide() end)
+    dframe.eb = eb
+    local close = CreateFrame("Button", nil, dframe)
+    close:SetSize(80, 22); close:SetPoint("BOTTOMRIGHT", -10, 8)
+    local cb = close:CreateTexture(nil, "BACKGROUND"); cb:SetAllPoints(); cb:SetColorTexture(0.18, 0.2, 0.28, 1)
+    local ct = close:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); ct:SetPoint("CENTER"); ct:SetText("Close")
+    close:SetScript("OnClick", function() dframe:Hide() end)
+    table.insert(UISpecialFrames, "WAVDiagFrame")
+  end
+  dframe.eb:SetText(text)
+  dframe:Show()
+  dframe.eb:SetFocus(); dframe.eb:HighlightText()
+end
+
+-- Clear everything that could make the layout look wrong, then reload.
+function WAV.FixLayout()
+  WAVDB.manual, WAVDB.side, WAVDB.ignoreLayout, WAVDB.fraction = false, nil, false, nil
+  WAVDB.enabled, WAVDB.noBanner = true, nil
+  WAVDB.pos, WAVDB.scale, WAVDB.route = {}, {}, {}
+  Stash()
+  WAV.Print("layout reset - reloading.")
+  C_Timer.After(0.5, ReloadUI)
+end
+
 -- Extra sub-commands on the existing slash commands.
 local origP = SlashCmdList.WAVPANELS
 SlashCmdList.WAVPANELS = function(msg)
@@ -202,6 +291,10 @@ SlashCmdList.WIDEAZEROTHVIEW = function(msg)
   if cmd == "banner" then
     WAVDB.noBanner = (arg == "off"); WAV.bannerHidden = false
     WAV.Print("the 'window isn't stretched' banner is " .. (WAVDB.noBanner and "off." or "on."))
+  elseif cmd == "diagnose" or cmd == "diag" then
+    WAV.ShowDiagnose()
+  elseif cmd == "fix" then
+    WAV.FixLayout()
   elseif cmd == "autoreload" then
     WAVDB.autoReload = (arg ~= "off")
     WAV.Print("automatic reload after the window is stretched: " .. (WAVDB.autoReload and "on." or "off."))

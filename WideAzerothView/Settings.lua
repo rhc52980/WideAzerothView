@@ -88,7 +88,7 @@ end
 
 local function Build()
   f = CreateFrame("Frame", "WAVSettingsFrame", UIParent)
-  f:SetSize(360, 736)
+  f:SetSize(360, 770)
   f:SetFrameStrata("DIALOG")
   f:SetMovable(true); f:SetClampedToScreen(false); f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
@@ -228,6 +228,17 @@ local function Build()
   Note(f, "Click a layout to load it. Shift-click to delete. Arrange your windows first, then save.", -668, 28)
   local rl = Button(f, "Reload UI", 328, 24, function() ReloadUI() end)
   rl:SetPoint("TOPLEFT", 16, -702)
+  Button(f, "Copy diagnostics", 160, 24, function() if WAV.ShowDiagnose then WAV.ShowDiagnose() end end):SetPoint("TOPLEFT", 16, -732)
+  local fixT = 0
+  local fix
+  fix = Button(f, "Fix my layout", 160, 24, function()
+    if fixT > 0 then fixT = 0; if WAV.FixLayout then WAV.FixLayout() end
+    else
+      fixT = 1; fix.text:SetText("Click again: reset + reload")
+      C_Timer.After(4, function() fixT = 0; fix.text:SetText("Fix my layout") end)
+    end
+  end)
+  fix:SetPoint("TOPLEFT", 184, -732)
 
   table.insert(UISpecialFrames, "WAVSettingsFrame")
   f:SetScript("OnShow", Refresh)

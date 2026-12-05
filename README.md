@@ -84,6 +84,8 @@ sessions the script may not work; use your compositor's window rules instead and
 |---|---|
 | `/wav` | Open the settings window (monitor side, size, map pin, chat, reset) |
 | `/wav info` | Show the layout and where it came from |
+| `/wav diagnose` | Copy-and-paste summary for troubleshooting (also `.\WideAzeroth.ps1 diagnose`) |
+| `/wav fix` | Reset positions and settings, then reload |
 | `/wav side left\|right\|top\|bottom` | Manual mode: which side the game is on |
 | `/wav split <percent>` | Manual mode: how much of the window the game fills |
 | `/wav auto` | Use the layout from the span script again |
@@ -106,6 +108,9 @@ sessions the script may not work; use your compositor's window rules instead and
 `/fstack` in WoW shows a window's frame name for the commands above.
 
 ## Troubleshooting
+
+- **Anything odd:** `/wav diagnose` (and `.\WideAzeroth.ps1 diagnose` in PowerShell) print everything needed to find the cause. The settings window has a **Fix my layout** button.
+- **Changed monitors or resolution:** with the watcher running, the window is stretched again and the UI reloads by itself. Keep Windows display scaling the same on all monitors.
 
 - **Red banner "window isn't stretched":** run `Play.cmd` or `Span.cmd`, or turn on `Autostart.cmd` once so it never happens again.
 - **Game doesn't shrink to one monitor:** run `/wav info`. If it says "manual", run

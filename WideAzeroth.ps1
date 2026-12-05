@@ -16,6 +16,7 @@
   .\WideAzeroth.ps1 play              # fix settings, start the game if it can, span it, done
   .\WideAzeroth.ps1 autostart         # run the watcher hidden every time you log in to Windows
   .\WideAzeroth.ps1 noautostart       # undo autostart
+  .\WideAzeroth.ps1 diagnose          # print everything useful for troubleshooting
   .\WideAzeroth.ps1 fixconfig         # (game closed) set WoW to plain Windowed mode
   .\WideAzeroth.ps1 restore           # put the window back how it was
   .\WideAzeroth.ps1 status
@@ -23,7 +24,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('span', 'restore', 'status', 'list', 'watch', 'play', 'autostart', 'noautostart', 'fixconfig')]
+    [ValidateSet('span', 'restore', 'status', 'list', 'watch', 'play', 'autostart', 'noautostart', 'fixconfig', 'diagnose')]
     [string]$Mode = 'status',
 
     # Monitor numbers from 'list'. Default: all monitors.
@@ -55,6 +56,18 @@ public static class WA {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] public static extern int  GetSystemMetrics(int i);
+    [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(PT p, uint flags);
+    [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr h, int type, out uint x, out uint y);
+    // A short fingerprint of the monitor arrangement; changes when a screen is plugged, unplugged or resized.
+    public static string Signature() {
+        return GetSystemMetrics(80) + ":" + GetSystemMetrics(76) + "," + GetSystemMetrics(77) + "," + GetSystemMetrics(78) + "x" + GetSystemMetrics(79);
+    }
+    public static uint Dpi(int x, int y) {
+        try { PT p; p.X = x; p.Y = y; uint dx, dy; if (GetDpiForMonitor(MonitorFromPoint(p, 2), 0, out dx, out dy) == 0) return dx; } catch { }
+        return 0;
+    }
 }
 '@
 
@@ -123,6 +136,30 @@ function Set-WindowedMode {
     $true
 }
 
+# The monitor options you passed, so background spans use the same ones.
+function Get-OptionString {
+    $o = ''
+    if ($Monitors)    { $o += ' -Monitors ' + ($Monitors -join ',') }
+    if ($GameMonitor) { $o += ' -GameMonitor ' + $GameMonitor }
+    $o
+}
+
+# Windows scaling differs between monitors (100% vs 150%...): the stretched window can end up off.
+function Get-DpiWarning {
+    $d = @(Get-Screens | ForEach-Object { $b = $_.Screen.Bounds; [WA]::Dpi($b.X + 10, $b.Y + 10) } | Where-Object { $_ -gt 0 } | Select-Object -Unique)
+    if ($d.Count -gt 1) {
+        return ('Your monitors use different Windows display scaling ({0}%). Set them all to the same value (Settings > System > Display) or the stretched window may be the wrong size.' -f (($d | ForEach-Object { [int]($_ / 0.96) }) -join '% / '))
+    }
+    $null
+}
+
+# Run 'span' in a fresh PowerShell so monitor changes since this one started are seen.
+function Invoke-SpanFresh {
+    $cmd = "& '$PSCommandPath' span" + (Get-OptionString)
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $cmd
+    $out
+}
+
 function Get-StartupLink { Join-Path ([Environment]::GetFolderPath('Startup')) 'WideAzeroth Watch.lnk' }
 
 function Get-Screens {
@@ -154,6 +191,8 @@ function Invoke-Span {
     $h = $p.MainWindowHandle
     $warn = Test-DisplayMode (Split-Path $p.Path)
     if ($warn) { Write-Warning $warn }
+    $dpiWarn = Get-DpiWarning
+    if ($dpiWarn) { Write-Warning $dpiWarn }
     $all = @(Get-Screens)
     $chosen = if ($Monitors) { @($all | Where-Object { $Monitors -contains $_.Number }) } else { $all }
     if ($chosen.Count -eq 0) { throw "No matching monitors. Run: .\WideAzeroth.ps1 list" }
@@ -220,18 +259,55 @@ switch ($Mode) {
 
     'watch' {
         "Watching for WoW Forever. Leave this window open; press Ctrl+C to stop."
-        $done = $null
+        $done = $null; $sig = $null
         while ($true) {
             $p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue |
                  Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Path -like $PathLike } |
                  Select-Object -First 1
+            $now = [WA]::Signature()
             if (-not $p) { $done = $null }
             elseif ($done -ne $p.Id) {
                 Start-Sleep -Seconds 4   # let the game finish creating its window
-                try { Invoke-Span; $done = $p.Id } catch { $_.Exception.Message }
+                try { Invoke-SpanFresh; $done = $p.Id; $sig = [WA]::Signature() } catch { $_.Exception.Message }
+            }
+            elseif ($sig -and $now -ne $sig) {
+                # A monitor was plugged in, unplugged or changed resolution: stretch again.
+                Start-Sleep -Seconds 4       # let Windows finish rearranging
+                try { Invoke-SpanFresh; $sig = [WA]::Signature(); "Monitors changed - spanned again." } catch { $_.Exception.Message }
             }
             Start-Sleep -Seconds 2
         }
+    }
+
+    'diagnose' {
+        "WideAzeroth diagnostics - $(Get-Date -Format s)"
+        "Monitors:"
+        Get-Screens | ForEach-Object {
+            $b = $_.Screen.Bounds
+            '  {0}: {1}x{2} at ({3},{4}){5}  scaling {6}%' -f $_.Number, $b.Width, $b.Height, $b.X, $b.Y,
+                $(if ($_.Screen.Primary) { ' [primary]' } else { '' }), [int]([WA]::Dpi($b.X + 10, $b.Y + 10) / 0.96)
+        }
+        $w = Get-DpiWarning; if ($w) { "  WARNING: $w" }
+        try {
+            $p = Get-WowWindow
+            $r = New-Object WA+RECT
+            [void][WA]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+            $st = [WA]::GetWindowLong($p.MainWindowHandle, $GWL_STYLE)
+            'WoW window: {0}x{1} at ({2},{3}), borders: {4}' -f ($r.Right - $r.Left), ($r.Bottom - $r.Top), $r.Left, $r.Top, $(if ($st -band $WS_CAPTION) { 'yes' } else { 'no' })
+            $fv = Split-Path $p.Path
+        } catch { 'WoW window: not running'; $fv = Find-Forever }
+        if ($fv) {
+            "WoW folder: $fv"
+            $m = Test-DisplayMode $fv; if ($m) { "Display mode: PROBLEM - $m" } else { 'Display mode: ok (Windowed)' }
+            $lp = Join-Path $fv 'Interface\AddOns\WideAzerothView\Layout.lua'
+            if (Test-Path $lp) { 'Layout.lua: ' + ((Get-Content $lp | Where-Object { $_ } | Select-Object -Last 1)) } else { 'Layout.lua: missing (addon not installed, or never spanned)' }
+            $toc = Join-Path $fv 'Interface\AddOns\WideAzerothView\WideAzerothView.toc'
+            if (Test-Path $toc) { 'Addon: ' + ((Get-Content $toc | Where-Object { $_ -like '## Version*' }) -join '') } else { 'Addon: NOT INSTALLED' }
+        } else { 'WoW Forever folder: not found' }
+        $watchers = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*WideAzeroth.ps1*watch*' -and $_.ProcessId -ne $PID })
+        'Watcher running: ' + $(if ($watchers.Count) { 'yes' } else { 'no' })
+        'Starts with Windows: ' + $(if (Test-Path (Get-StartupLink)) { 'yes' } else { 'no' })
+        'Saved restore state: ' + $(if (Test-Path $stateFile) { 'yes' } else { 'no' })
     }
 
     'fixconfig' {
@@ -270,12 +346,12 @@ switch ($Mode) {
         $ws = New-Object -ComObject WScript.Shell
         $lnk = $ws.CreateShortcut((Get-StartupLink))
         $lnk.TargetPath = (Get-Command powershell.exe).Source
-        $lnk.Arguments = '-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "' + $copy + '" watch'
+        $lnk.Arguments = '-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -Command "& ''' + $copy + ''' watch' + (Get-OptionString) + '"'
         $lnk.WindowStyle = 7
         $lnk.Description = 'Stretches WoW Forever across your monitors whenever it starts (WideAzeroth)'
         $lnk.Save()
         # Start it now too, so this session is covered.
-        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $copy + '" watch')
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -Command "& ''' + $copy + ''' watch' + (Get-OptionString) + '"')
         "Done. The watcher starts hidden every time you log in to Windows, and is running now. Undo: NoAutostart.cmd"
     }
 
