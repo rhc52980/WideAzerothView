@@ -27,6 +27,12 @@ tracker, chat and more) open on your other monitors, where you place them once a
 
 ## Install (about two minutes)
 
+**Easiest for just the in-game addon:** get it from [CurseForge](https://www.curseforge.com/wow/addons/wideazerothview)
+with the CurseForge app. That installs only the addon. To stretch the game across your monitors you
+still need the helper script, so use the full zip below if you want that part.
+
+**Full install (addon + stretch helper):**
+
 1. Download the latest zip from the [Releases](https://github.com/rhc52980/WideAzerothView/releases) page and unzip it anywhere.
    Before unzipping, right-click the zip, choose **Properties**, tick **Unblock** at the bottom and
    press OK. (Windows marks downloaded files, and without this it may show a "Windows protected your
