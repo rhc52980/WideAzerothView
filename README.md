@@ -26,6 +26,11 @@ tracker, chat and more) open on your other monitors, where you place them once a
 ## Install (about two minutes)
 
 1. Download the latest zip from the [Releases](https://github.com/rhc52980/WideAzerothView/releases) page and unzip it anywhere.
+   Before unzipping, right-click the zip, choose **Properties**, tick **Unblock** at the bottom and
+   press OK. (Windows marks downloaded files, and without this it may show a "Windows protected your
+   PC" warning when you run the `.cmd` files. If it appears anyway, choose *More info > Run anyway*:
+   everything in the zip is plain text you can read first.) To check the download, compare its
+   SHA-256 (`Get-FileHash .\WideAzeroth-1.0.zip`) with the `.sha256` file on the release page.
 2. Double-click **`Install.cmd`**. It finds your WoW Forever install, copies the addon into
    `...\World of Warcraft\_forever_\Interface\AddOns\WideAzerothView`, and checks your display mode.
 3. When it asks *"Stretch the game across your monitors automatically every time it starts?"*,

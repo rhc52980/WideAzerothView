@@ -1,0 +1,30 @@
+name: Check
+on:
+  push:
+  pull_request:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerShell scripts parse
+        shell: powershell
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Include *.ps1 | ForEach-Object {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { "$($_.Extent.File):$($_.Extent.StartLineNumber): $($_.Message)" }; $bad = 1 }
+          }
+          exit $bad
+      - name: Build the release zip
+        shell: powershell
+        run: .	oolsuild.ps1
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lua files parse
+        run: |
+          sudo apt-get install -y lua5.4 >/dev/null
+          for f in WideAzerothView/*.lua; do luac5.4 -p "$f" && echo "ok $f"; done
