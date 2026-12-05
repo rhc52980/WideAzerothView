@@ -10,6 +10,8 @@ tracker, chat and more) open on your other monitors, where you place them once a
 - Remembers window positions per monitor setup. Keeps the map open and in place.
 - Settings window (`/wav`), saved layouts, window lock, diagnostics, one-click "Fix my layout".
 
+![WoW Forever on the left monitor, with the map, bags, journal and trackers on the others](art/screenshot.png)
+
 > **Unofficial.** Not made by or affiliated with Blizzard Entertainment. It uses only ordinary Windows
 > window functions and the game's normal addon features. It does not read game memory, inject code,
 > send input or use the network. **Status: early version (1.0).** Tested on one setup (two 2560x1440

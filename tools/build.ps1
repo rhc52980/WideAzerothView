@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds dist\WideAzeroth-<version>.zip (and its SHA-256 file) from the files in this repo.
   The version comes from WideAzerothView\WideAzerothView.toc. Run from anywhere.
@@ -42,3 +42,16 @@ $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 "$hash  $(Split-Path $zip -Leaf)" | Set-Content ($zip + '.sha256') -Encoding ascii
 "Built $zip"
 "SHA-256: $hash"
+
+# Addon-only zip for CurseForge-style hosts: just the WideAzerothView folder at the top level.
+$addonZip = Join-Path $root "dist\WideAzerothView-$version.zip"
+if (Test-Path $addonZip) { Remove-Item $addonZip -Force }
+$b = [System.IO.Compression.ZipFile]::Open($addonZip, 'Create')
+try {
+    foreach ($f in $addon) {
+        $e = $b.CreateEntry('WideAzerothView/' + $f.Name, [System.IO.Compression.CompressionLevel]::Optimal)
+        $bytes = if ($f.Name -eq 'Layout.lua') { [Text.Encoding]::UTF8.GetBytes("-- Written by WideAzeroth.ps1. Run Span.cmd to create your own.`r`nWAVLayout = nil`r`n") } else { [IO.File]::ReadAllBytes($f.FullName) }
+        $st = $e.Open(); $st.Write($bytes, 0, $bytes.Length); $st.Close()
+    }
+} finally { $b.Dispose() }
+"Built $addonZip"
