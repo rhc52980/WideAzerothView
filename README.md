@@ -1,4 +1,4 @@
-﻿# WideAzeroth for WoW Forever
+# WideAzeroth for WoW Forever
 
 **Multi-monitor layout for World of Warcraft Forever** (the `_forever_` client, Interface 16001).
 The game stays on one monitor and your menus (map, bags, character, journals, minimap, quest
@@ -14,7 +14,7 @@ tracker, chat and more) open on your other monitors, where you place them once a
 
 > **Unofficial.** Not made by or affiliated with Blizzard Entertainment. It uses only ordinary Windows
 > window functions and the game's normal addon features. It does not read game memory, inject code,
-> send input or use the network. **Status: early version (1.0).** Tested on one setup (two 2560x1440
+> send input or use the network. **Status: early version (1.0.1).** Tested on one setup (two 2560x1440
 > monitors, game on the left). Other arrangements are written but untested, so please
 > [open an issue](https://github.com/rhc52980/WideAzerothView/issues) and say what happens on yours.
 

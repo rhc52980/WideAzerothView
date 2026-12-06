@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1
+- Maintenance release: README links the CurseForge page; automatic CurseForge uploads.
+
 ## 1.0
 - `/wav diagnose` (and a button in settings) shows a copy-and-paste summary; `WideAzeroth.ps1 diagnose` does the same for the Windows side.
 - "Fix my layout" button: resets positions and settings, then reloads.
