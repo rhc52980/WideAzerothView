@@ -1,0 +1,51 @@
+name: CurseForge upload
+
+# Runs when a GitHub release is published, or by hand (Actions tab > Run workflow).
+# Needs the repository secret CF_API_KEY. Set the repository variable CF_GAME_VERSION_ID
+# (the CurseForge game version number) after running this workflow once with "list versions" ticked.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      list_versions:
+        description: "Only list CurseForge game version IDs (no upload)"
+        type: boolean
+        default: false
+
+env:
+  CF_PROJECT_ID: "1853715"
+
+jobs:
+  curseforge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: List game versions
+        if: ${{ inputs.list_versions }}
+        run: |
+          curl -sf -H "X-Api-Token: ${{ secrets.CF_API_KEY }}" https://wow.curseforge.com/api/game/versions \
+            | jq -r '.[] | "\(.id)\t\(.name)\t(type \(.gameVersionTypeID))"' | sort -n | tail -80
+
+      - name: Build addon zip
+        if: ${{ !inputs.list_versions }}
+        run: |
+          VERSION=$(grep -m1 '^## Version:' WideAzerothView/WideAzerothView.toc | sed 's/.*Version:[[:space:]]*//' | tr -d '\r')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p dist/WideAzerothView
+          cp WideAzerothView/*.lua WideAzerothView/*.toc dist/WideAzerothView/
+          printf -- '-- Written by WideAzeroth.ps1. Run Span.cmd to create your own.\r\nWAVLayout = nil\r\n' > dist/WideAzerothView/Layout.lua
+          (cd dist && zip -qr "WideAzerothView-$VERSION.zip" WideAzerothView)
+
+      - name: Upload to CurseForge
+        if: ${{ !inputs.list_versions }}
+        run: |
+          if [ -z "${{ vars.CF_GAME_VERSION_ID }}" ]; then echo "Set the repository variable CF_GAME_VERSION_ID first."; exit 1; fi
+          jq -n --arg name "WideAzerothView $VERSION" --arg log "https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md" \
+            --argjson gv "${{ vars.CF_GAME_VERSION_ID }}" \
+            '{displayName:$name, changelog:("Changelog: " + $log), changelogType:"markdown", releaseType:"release", gameVersions:[$gv]}' > meta.json
+          curl -sf -X POST "https://wow.curseforge.com/api/projects/$CF_PROJECT_ID/upload-file" \
+            -H "X-Api-Token: ${{ secrets.CF_API_KEY }}" \
+            -F "metadata=<meta.json" \
+            -F "file=@dist/WideAzerothView-$VERSION.zip"
